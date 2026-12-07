@@ -1,223 +1,135 @@
-const RED_COLOR_OPTION = "red-button";
-const GREEN_COLOR_OPTION = "green-button";
-const BLUE_COLOR_OPTION = "blue-button";
-const YELLOW_COLOR_OPTION = "yellow-button";
+const COLORS = ['red', 'green', 'blue', 'yellow'];
 
-const COLOR_OPTIONS_ARRAY = [
-    RED_COLOR_OPTION, 
-    GREEN_COLOR_OPTION, 
-    BLUE_COLOR_OPTION, 
-    YELLOW_COLOR_OPTION
-];
+// Notas de un acorde de Do mayor, una por color (en Hz)
+const TONES = { red: 329.63, green: 261.63, blue: 392.0, yellow: 523.25 };
+const ERROR_TONE = 110;
 
-let ARRAY_COLOR_STEPS_LIMIT = 2;
+const START_LENGTH = 2; // largo de la secuencia en el nivel 1
+const LIGHT_ON_MS = 650; // cuánto queda prendido cada color al mostrar la secuencia
+const LIGHT_OFF_MS = 350; // pausa entre colores
+const PRESS_MS = 250; // destello cuando el jugador toca un color
 
-let colorArray = [];
-let userSteps = 0;
-let userCanPlay = false;
+const board = document.querySelector('#board');
+const pads = new Map([...board.querySelectorAll('.pad')].map((pad) => [pad.dataset.color, pad]));
+const levelLabel = document.querySelector('#level');
+const message = document.querySelector('#message');
+const actionButton = document.querySelector('#action');
 
-//Funciones que ejecuten los distintos mecanismos que necesitamos
-async function startGame(){
-   await makeRandomColorArray();
-   await showToUserColorArray();
+let level = 1;
+let sequence = [];
+let step = 0;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const randomColor = () => COLORS[Math.floor(Math.random() * COLORS.length)];
+
+// --- Sonido (Web Audio, sin archivos) ---
+
+let audio;
+
+function unlockAudio() {
+  // Los navegadores sólo dejan arrancar el audio a partir de un click del usuario
+  audio ??= new AudioContext();
+  audio.resume();
 }
 
-function continueGame(){
-    userSteps = 0;
-    userCanPlay = false;
-    hideFeedback();
-    ARRAY_COLOR_STEPS_LIMIT = ARRAY_COLOR_STEPS_LIMIT+1;
-    startGame();
+function playTone(frequency, ms, type = 'sine') {
+  if (!audio) return;
+
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  const start = audio.currentTime;
+  const end = start + ms / 1000;
+
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.2, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, end);
+
+  oscillator.connect(gain).connect(audio.destination);
+  oscillator.start(start);
+  oscillator.stop(end);
 }
 
-function restartGame(){
-    userSteps = 0;
-    userCanPlay = false;
-    hideFeedback();
-    ARRAY_COLOR_STEPS_LIMIT = 2;
-    startGame();
+// --- Interfaz ---
+
+function setPadsEnabled(enabled) {
+  for (const pad of pads.values()) pad.disabled = !enabled;
 }
 
-//Crea el array de colores aleatorios
-function makeRandomColorArray(){
-    colorArray = [];
-    for(let i = 0; i < ARRAY_COLOR_STEPS_LIMIT; i++){
-        const colorNumber = Math.floor(Math.random() * 4);
-        const colorSelected = COLOR_OPTIONS_ARRAY[colorNumber];
-        colorArray.push(colorSelected);
-    }
+function say(text) {
+  message.textContent = text;
 }
 
-function showToUserColorArray(){
-    const fullopacityClass = 'fullopacity';
-    const gameControlsElementId = "game-controls-element";
-    const gameControlsElement = document.getElementById(gameControlsElementId);
-
-    for(let i = 0; i < colorArray.length; i++){
-        const callback= () => {
-            //hago destello en el elto actual
-            const elementID = colorArray[i];
-            const elementSelected = document.getElementById(elementID);
-            elementSelected.classList.add(fullopacityClass);
-            //al elto que ilumino, lo apago en 1 segundo
-            setTimeout(() => {
-                elementSelected.classList.remove(fullopacityClass);
-            
-                if(i === colorArray.length-1){
-                    showYourTurn();
-                    userCanPlay = true;
-                    gameControlsElement.style.pointerEvents = "all";
-                }
-            }, 1000);
-        }
-        const time = i * 2000; //1 segundo entre cada elto
-        setTimeout(callback, time);
-    }
+async function flash(color, ms, tone = TONES[color]) {
+  const pad = pads.get(color);
+  pad.classList.add('is-lit');
+  playTone(tone, ms, tone === ERROR_TONE ? 'sawtooth' : 'sine');
+  await wait(ms);
+  pad.classList.remove('is-lit');
 }
 
-function checkUserStep(elementId){
-    if(colorArray[userSteps] === elementId){
-        if(userSteps < colorArray.length-1){
-            showCanContinueFeedback();
-        }
-        else{
-            showSuccessFeedback();
-            setGameToContinue();
-        }
-        userSteps++;
-    }
-    else{
-        //falló
-        showErrorFeedback();
-        setGameToRestart();
-    }
+// --- Juego ---
+
+async function playLevel() {
+  actionButton.classList.add('is-hidden');
+  setPadsEnabled(false);
+  levelLabel.textContent = level;
+
+  // Como el clásico: en cada nivel se repite la secuencia acertada con un color más (al azar).
+  // Si no hay ninguna guardada (al empezar o después de perder) se arma una nueva al azar.
+  if (sequence.length === 0) {
+    sequence = Array.from({ length: START_LENGTH }, randomColor);
+  } else {
+    sequence.push(randomColor());
+  }
+  step = 0;
+
+  say('Mirá la secuencia…');
+  await wait(LIGHT_OFF_MS);
+  for (const color of sequence) {
+    await flash(color, LIGHT_ON_MS);
+    await wait(LIGHT_OFF_MS);
+  }
+
+  say('Tu turno');
+  setPadsEnabled(true);
 }
 
-function hideFeedback(){
-    const MESSAGE_TO_USER_ELEMENT_ID = "message-to-user";
-    const messageToUserElement = document.getElementById(MESSAGE_TO_USER_ELEMENT_ID);
+function handlePress(color) {
+  if (color !== sequence[step]) {
+    flash(color, PRESS_MS * 2, ERROR_TONE);
+    finishLevel(false);
+    return;
+  }
 
-    messageToUserElement.textContent = "";
+  flash(color, PRESS_MS);
+  step++;
+
+  if (step < sequence.length) {
+    say('Correcto, podés continuar…');
+  } else {
+    finishLevel(true);
+  }
 }
 
-function showYourTurn(){
-    const MESSAGE_TO_USER_ELEMENT_ID = "message-to-user";
-    const messageToUserElement = document.getElementById(MESSAGE_TO_USER_ELEMENT_ID);
+function finishLevel(won) {
+  setPadsEnabled(false);
+  level = won ? level + 1 : 1;
+  if (!won) sequence = []; // sólo se guarda la secuencia si fue correcta
 
-    messageToUserElement.textContent = "Tu turno";
+  say(won ? '¡Ganaste!' : 'Perdiste');
+  actionButton.textContent = won ? 'Siguiente nivel' : 'Reiniciar';
+  actionButton.classList.remove('is-hidden');
+  actionButton.focus();
 }
 
-function showSuccessFeedback(){
-    const MESSAGE_TO_USER_ELEMENT_ID = "message-to-user";
-    const messageToUserElement = document.getElementById(MESSAGE_TO_USER_ELEMENT_ID);
+board.addEventListener('click', (event) => {
+  const pad = event.target.closest('.pad');
+  if (pad && !pad.disabled) handlePress(pad.dataset.color);
+});
 
-    messageToUserElement.textContent = "Ganaste";
-}
-
-function showCanContinueFeedback(){
-    const MESSAGE_TO_USER_ELEMENT_ID = "message-to-user";
-    const messageToUserElement = document.getElementById(MESSAGE_TO_USER_ELEMENT_ID);
-
-    messageToUserElement.textContent = "Correcto, podés continuar ...";
-}
-
-function showErrorFeedback(){
-    const MESSAGE_TO_USER_ELEMENT_ID = "message-to-user";
-    const messageToUserElement = document.getElementById(MESSAGE_TO_USER_ELEMENT_ID);
-
-    messageToUserElement.textContent = "Perdiste";
-}
-
-function setGameToRestart(){
-    const gameControlsElementId = "game-controls-element";
-    const startGameButtonElementId = "start-game";
-
-    const startGameButtonElement = document.getElementById(startGameButtonElementId);
-    const gameControlsElement = document.getElementById(gameControlsElementId);
-
-    gameControlsElement.style.pointerEvents = "none";
-    showElement(startGameButtonElement);
-    startGameButtonElement.textContent = "Reiniciar";
-    
-    startGameButtonElement.onclick = function() {
-        restartGame();
-    }
-}
-
-function setGameToContinue(){
-    const gameControlsElementId = "game-controls-element";
-    const startGameButtonElementId = "start-game";
-
-    const startGameButtonElement = document.getElementById(startGameButtonElementId);
-    const gameControlsElement = document.getElementById(gameControlsElementId);
-
-    gameControlsElement.style.pointerEvents = "none";
-    showElement(startGameButtonElement);
-    startGameButtonElement.textContent = "Siguiente nivel";
-    
-    startGameButtonElement.onclick = function() {
-        continueGame();
-    }
-}
-
-function showElement(element){
-    element.style.display="block";
-}
-
-function hideElement(element){
-    element.style.display="none";
-}
-
-function activateClickedStyles(element){
-    const CLICKED_CLASS = 'clicked';
-    element.classList.add(CLICKED_CLASS);
-    setTimeout(() => {
-        element.classList.remove(CLICKED_CLASS);
-    }, 1000);
-}
-
-function setColorButtonEventListeners(){
-    for(let i = 0; i < COLOR_OPTIONS_ARRAY.length; i++){
-        const buttonElementId = COLOR_OPTIONS_ARRAY[i];
-        const colorElement = document.getElementById(buttonElementId);
-        colorElement.addEventListener('click', () => {
-            if(userCanPlay){
-                checkUserStep(buttonElementId);
-                activateClickedStyles(colorElement);
-            }
-            else{
-                console.log("El usuario aún no puede jugar");
-            }
-        })
-    }
-}
-
-//funcion sonido al boton comenzar
-/*function startSound(){
-    let boton = document.getElementById("start-game")
-
-    boton.addEventListener("click", () => {
-      let etiquetaAudio = document.createElement("audio")
-      etiquetaAudio.setAttribute("src", "./boing.mp3")
-      etiquetaAudio.play()
-    })
-}*/
-
-//funcion para reproducir sonido
-function showToUserColorArraySound(){
-}
-
-function main(){
-    const startGameButton = document.getElementById('start-game');
-    startGameButton.style.pointerEvents = "all";
-    startGameButton.addEventListener('click', () => {
-        startGame();
-        //ocultamos el boton de start
-        hideElement(startGameButton);
-    })
-    //Definir eventos para escuchar las interacciones del user
-    setColorButtonEventListeners();
-    
-}
-
-main();
+actionButton.addEventListener('click', () => {
+  unlockAudio();
+  playLevel();
+});
