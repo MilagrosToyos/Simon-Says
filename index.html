@@ -1,26 +1,27 @@
 <!DOCTYPE html>
-<html>
-    <head>
-        <title>Simón Dice | Juego</title>
-        <link rel="stylesheet" href="./assets/style.css">
-        <meta http-equiv="Content-Type" content="text/html;charset=UTF-8">
-    </head>
-    <body>
-        <main class="game">
-            <h1>Simón Dice | Juego</h1>
-            <div id="game-controls-element" class="game-controls" style="pointer-events: none;">
-                <div class="game-controls__wrapper">
-                    <button class="game-controls__control" id="red-button"></button>
-                    <button class="game-controls__control" id="green-button"></button>
-                </div>
-                <div class="game-controls__wrapper">
-                    <button class="game-controls__control" id="blue-button"></button>
-                    <button class="game-controls__control" id="yellow-button"></button>
-                </div>
-            </div>
-            <p id="message-to-user"></p>
-            <button id="start-game">Comenzar</button>
-        </main>
-        <script src="./assets/game-script.js"></script>
-    </body>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Repetí la secuencia de colores. Cada nivel es un poco más largo.">
+    <title>Simón Dice | Juego</title>
+    <link rel="stylesheet" href="./assets/style.css">
+    <script src="./assets/game-script.js" defer></script>
+  </head>
+  <body>
+    <main class="game">
+      <h1 class="game__title">Simón Dice</h1>
+      <p class="game__level">Nivel <span id="level">1</span></p>
+
+      <div class="board" id="board" role="group" aria-label="Colores">
+        <button class="pad pad--red" data-color="red" aria-label="Rojo" disabled></button>
+        <button class="pad pad--green" data-color="green" aria-label="Verde" disabled></button>
+        <button class="pad pad--blue" data-color="blue" aria-label="Azul" disabled></button>
+        <button class="pad pad--yellow" data-color="yellow" aria-label="Amarillo" disabled></button>
+      </div>
+
+      <p class="game__message" id="message" role="status"></p>
+      <button class="game__action" id="action">Comenzar</button>
+    </main>
+  </body>
 </html>
